@@ -1,0 +1,112 @@
+# DB-Level Multi-Tenant API Tests
+# Requires VS Code REST Client extension
+
+### Provision tenant-a (creates schema + registers issuer in DB)
+POST http://localhost:8082/api/tenants/tenant-a/provision
+
+### Provision tenant-b
+POST http://localhost:8082/api/tenants/tenant-b/provision
+
+### Provision a NEW tenant (no restart needed)
+POST http://localhost:8082/api/tenants/tenant-c/provision
+
+###
+
+### Get token for alice (tenant-a)
+# @name aliceLogin
+POST http://localhost:8080/realms/tenant-a/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=mt-app&username=alice&password=alice123
+
+### Get token for admin-a (tenant-a)
+# @name adminALogin
+POST http://localhost:8080/realms/tenant-a/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=mt-app&username=admin-a&password=admin123
+
+### Get token for bob (tenant-b)
+# @name bobLogin
+POST http://localhost:8080/realms/tenant-b/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=mt-app&username=bob&password=bob123
+
+### Get token for admin-b (tenant-b)
+# @name adminBLogin
+POST http://localhost:8080/realms/tenant-b/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=mt-app&username=admin-b&password=admin123
+
+###
+
+### Alice lists products (should see Widgets only)
+GET http://localhost:8082/api/products
+Authorization: Bearer {{aliceLogin.response.body.access_token}}
+
+### Bob lists products (should see Gadgets only — different schema)
+GET http://localhost:8082/api/products
+Authorization: Bearer {{bobLogin.response.body.access_token}}
+
+### Alice gets a single product
+GET http://localhost:8082/api/products/1
+Authorization: Bearer {{aliceLogin.response.body.access_token}}
+
+### Bob gets the same ID — returns his tenant's product, not Alice's
+GET http://localhost:8082/api/products/1
+Authorization: Bearer {{bobLogin.response.body.access_token}}
+
+### Admin-a creates a product in tenant-a
+POST http://localhost:8082/api/products
+Authorization: Bearer {{adminALogin.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "name": "Widget Ultra",
+  "description": "Top of the line",
+  "price": 299.99
+}
+
+### Admin-b creates a product in tenant-b
+POST http://localhost:8082/api/products
+Authorization: Bearer {{adminBLogin.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "name": "Gadget Pro",
+  "description": "Professional gadget",
+  "price": 349.99
+}
+
+### Alice tries to create a product — should get 403 (USER role, not ADMIN)
+POST http://localhost:8082/api/products
+Authorization: Bearer {{aliceLogin.response.body.access_token}}
+Content-Type: application/json
+
+{
+  "name": "Sneaky Widget",
+  "description": "Should be rejected",
+  "price": 1.00
+}
+
+### No token — should get 401
+GET http://localhost:8082/api/products
+
+
+###Service Manager — get token
+# @name smLogin
+POST https://calm-dev-eu10-004-relcallstablefeatures-e2e-test-basic.authentication.eu10.hana.ondemand.com/oauth/token
+Authorization: Basic BASE64(sb-b050f0c4-3b3e-4bf5-b884-86d4774e923f!b169968|service-manager!b8989:7fe98e85-fe46-44c8-afe0-cfa1d0a0e44d$CFa1PKLDePnYGO_fUoZJXSHZcwk-qzflrEQ8Z00NnCk=)
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials
+
+### Service Manager — list all service instances (one per tenant)
+GET https://service-manager.cf.eu10.hana.ondemand.com/v1/service_instances
+Authorization: Bearer {{smLogin.response.body.access_token}}
+
+### Service Manager — list bindings (replace <instance-id> with id from above response)
+GET https://service-manager.cf.eu10.hana.ondemand.com/v1/service_bindings?service_instance_id=<instance-id>
+Authorization: Bearer {{smLogin.response.body.access_token}}
